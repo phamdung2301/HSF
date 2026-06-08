@@ -1,27 +1,33 @@
-# Maven build output
+HELP.md
 target/
-*.class
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
 
-# IDE files
-.idea/
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
 *.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
 .vscode/
-*.classpath
-*.project
-.settings/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Logs
-*.log
-
-# Word temp lock files
-~$*
-
-# Windows shortcut files
-*.lnk
-
-# Claude Code / IDE upgrade session data
-.github/java-upgrade/
