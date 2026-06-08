@@ -11,10 +11,10 @@
 
 | MSSV | Họ tên | GitHub | Vai trò |
 |------|--------|--------|---------|
-| SE000001 | Nguyễn Văn A | @username-a | Leader |
-| SE000002 | Trần Thị B   | @username-b | Dev     |
-| SE000003 | Lê Văn C     | @username-c | Dev     |
-| SE000004 | Phạm Thị D   | @username-d | Dev     |
+| DE190526 | Phạm Hà Đắc Dũng | @phamdung2301 | Leader |
+| DE190515 | Nguyễn Đức Lộc   | @CooLD-29 | Dev     |
+| DE190236 | Nguyễn Hữu Phát     | @Phat12042005 | Dev     |
+| DE190076 | Ngô Quốc Thành Luân   | @ThanhLuan-2005 | Dev     |
 
 ---
 
