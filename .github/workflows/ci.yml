@@ -1,0 +1,222 @@
+name: Java CI — Auto Grade
+
+# Chạy khi sinh viên push code hoặc tạo Pull Request
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  # ──────────────────────────────────────────────
+  # JOB 1: Biên dịch + Kiểm tra style code
+  # ──────────────────────────────────────────────
+  build-and-style:
+    name: "① Build + Checkstyle"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 LTS
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Compile source code
+        run: mvn compile --no-transfer-progress
+
+      - name: Run Checkstyle (coding style)
+        run: mvn checkstyle:check --no-transfer-progress || true
+
+      - name: Upload Checkstyle report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkstyle-report
+          path: target/checkstyle-result.xml
+          if-no-files-found: ignore
+
+  # ──────────────────────────────────────────────
+  # JOB 2: Chạy tests + Đo coverage
+  # ──────────────────────────────────────────────
+  test-and-coverage:
+    name: "② Tests + Coverage"
+    runs-on: ubuntu-latest
+    needs: build-and-style
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 LTS
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Run tests with coverage
+        run: mvn test jacoco:report --no-transfer-progress
+
+      - name: Upload JaCoCo coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-coverage-report
+          path: target/site/jacoco/
+          if-no-files-found: ignore
+
+      - name: Extract coverage summary
+        if: always()
+        run: |
+          if [ -f target/site/jacoco/index.html ]; then
+            echo "## 📊 Coverage Summary" >> $GITHUB_STEP_SUMMARY
+            # Lấy coverage từ jacoco.xml nếu có
+            if [ -f target/site/jacoco/jacoco.xml ]; then
+              COVERED=$(grep -oP 'type="LINE"[^/]*/>' target/site/jacoco/jacoco.xml | \
+                        grep -oP 'covered="\K[0-9]+' | awk '{s+=$1}END{print s}')
+              MISSED=$(grep -oP 'type="LINE"[^/]*/>' target/site/jacoco/jacoco.xml | \
+                       grep -oP 'missed="\K[0-9]+' | awk '{s+=$1}END{print s}')
+              if [ ! -z "$COVERED" ] && [ ! -z "$MISSED" ]; then
+                TOTAL=$((COVERED + MISSED))
+                PCT=$(echo "scale=1; $COVERED * 100 / $TOTAL" | bc)
+                echo "| Metric | Value |" >> $GITHUB_STEP_SUMMARY
+                echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
+                echo "| Lines covered | $COVERED / $TOTAL |" >> $GITHUB_STEP_SUMMARY
+                echo "| Line coverage | **${PCT}%** |" >> $GITHUB_STEP_SUMMARY
+              fi
+            fi
+          else
+            echo "⚠️ No coverage report found — make sure tests exist in `tests/`" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # Comment kết quả coverage trực tiếp lên Pull Request
+      - name: Comment PR with test results
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let body = '## 🤖 CI Auto-Grade Report\n\n';
+
+            // Test results
+            const testResultDir = 'target/surefire-reports';
+            if (fs.existsSync(testResultDir)) {
+              const files = fs.readdirSync(testResultDir).filter(f => f.endsWith('.txt'));
+              let passed = 0, failed = 0, errors = 0, skipped = 0;
+              files.forEach(f => {
+                const content = fs.readFileSync(`${testResultDir}/${f}`, 'utf8');
+                const match = content.match(/Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)/);
+                if (match) {
+                  passed  += parseInt(match[1]) - parseInt(match[2]) - parseInt(match[3]);
+                  failed  += parseInt(match[2]);
+                  errors  += parseInt(match[3]);
+                  skipped += parseInt(match[4]);
+                }
+              });
+              const total = passed + failed + errors;
+              const icon  = (failed + errors === 0) ? '✅' : '❌';
+              body += `### ${icon} Test Results\n`;
+              body += `| | Count |\n|---|---|\n`;
+              body += `| ✅ Passed | **${passed}** |\n`;
+              body += `| ❌ Failed | ${failed} |\n`;
+              body += `| ⚠️ Errors | ${errors} |\n`;
+              body += `| ⏭️ Skipped | ${skipped} |\n`;
+              body += `| Total | ${total} |\n\n`;
+            } else {
+              body += '### ⚠️ No test results found\nMake sure you have test files in `tests/`\n\n';
+            }
+
+            // Coverage
+            const jacocoXml = 'target/site/jacoco/jacoco.xml';
+            if (fs.existsSync(jacocoXml)) {
+              body += `### 📊 Coverage Report\nDownload full HTML report from **Artifacts** in the Actions tab.\n\n`;
+            }
+
+            body += `---\n*Generated by GitHub Actions CI — ${new Date().toISOString().split('T')[0]}*`;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: body
+            });
+
+  # ──────────────────────────────────────────────
+  # JOB 3: Kiểm tra file tài liệu bắt buộc
+  # ──────────────────────────────────────────────
+  check-docs:
+    name: "③ Check Required Docs"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Verify required markdown files exist
+        run: |
+          echo "## 📋 Documentation Check" >> $GITHUB_STEP_SUMMARY
+          echo "| File | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|--------|" >> $GITHUB_STEP_SUMMARY
+
+          MISSING=0
+          for FILE in README.md AI_AUDIT_LOG.md PROMPTS.md REFLECTION.md CHANGELOG.md; do
+            if [ -f "$FILE" ]; then
+              # Kiểm tra file không phải template rỗng (> 300 bytes)
+              SIZE=$(wc -c < "$FILE")
+              if [ "$SIZE" -gt 300 ]; then
+                echo "| \`$FILE\` | ✅ Có nội dung ($SIZE bytes) |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| \`$FILE\` | ⚠️ Quá ngắn — có thể chưa điền ($SIZE bytes) |" >> $GITHUB_STEP_SUMMARY
+              fi
+            else
+              echo "| \`$FILE\` | ❌ Không tìm thấy |" >> $GITHUB_STEP_SUMMARY
+              MISSING=$((MISSING + 1))
+            fi
+          done
+
+          if [ "$MISSING" -gt 0 ]; then
+            echo ""
+            echo "⚠️ $MISSING file(s) bắt buộc bị thiếu." >> $GITHUB_STEP_SUMMARY
+            # Không fail build — chỉ cảnh báo
+          fi
+
+      - name: Check AI_AUDIT_LOG has entries
+        run: |
+          if [ -f "AI_AUDIT_LOG.md" ]; then
+            # Đếm số dòng có dữ liệu trong bảng (dòng bắt đầu bằng |, không phải header)
+            ENTRIES=$(grep -c "^|" AI_AUDIT_LOG.md || true)
+            # Trừ 2 dòng header (tên cột + dòng ---)
+            ENTRIES=$((ENTRIES - 2))
+            if [ "$ENTRIES" -gt 0 ]; then
+              echo "✅ AI_AUDIT_LOG.md có $ENTRIES entries" >> $GITHUB_STEP_SUMMARY
+            else
+              echo "⚠️ AI_AUDIT_LOG.md chưa có entries — nhớ điền sau mỗi lần dùng AI" >> $GITHUB_STEP_SUMMARY
+            fi
+          fi
+
+  # ──────────────────────────────────────────────
+  # JOB 4: Tổng hợp kết quả
+  # ──────────────────────────────────────────────
+  summary:
+    name: "④ Final Summary"
+    runs-on: ubuntu-latest
+    needs: [build-and-style, test-and-coverage, check-docs]
+    if: always()
+
+    steps:
+      - name: Print final summary
+        run: |
+          echo "## 🏁 CI Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Job | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| ① Build + Checkstyle | ${{ needs.build-and-style.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| ② Tests + Coverage   | ${{ needs.test-and-coverage.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| ③ Docs Check         | ${{ needs.check-docs.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "📥 Download full reports from the **Artifacts** section above." >> $GITHUB_STEP_SUMMARY
